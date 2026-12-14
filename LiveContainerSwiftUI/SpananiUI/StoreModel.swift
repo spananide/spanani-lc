@@ -239,6 +239,7 @@ public final class StoreModel: ObservableObject {
                 if let actions = self.actions {
                     try await actions.installIPA(url) { [weak self] progress in
                         Task { @MainActor in
+                            guard self?.ipaProgress != nil else { return }
                             self?.ipaProgress = progress
                         }
                     }
@@ -296,21 +297,28 @@ public final class StoreModel: ObservableObject {
     public func install(_ app: StoreItem) {
         installStates[app.id] = .installing(progress: 0.0)
         Haptics.impact(.medium)
+        // the host may add the app to `installed` before install() returns, so decide "new" up front
+        let wasInstalled = installed.contains { $0.id == app.id }
 
         Task {
             if let actions = self.actions {
                 do {
                     try await actions.install(app) { [weak self] progress in
                         Task { @MainActor in
+                            // a late update must not bring back "Installing" after the install finished
+                            guard case .installing = self?.installStates[app.id] else { return }
                             self?.installStates[app.id] = .installing(progress: progress)
                         }
                     }
                     self.installStates.removeValue(forKey: app.id)
-                    if let idx = self.installed.firstIndex(where: { $0.id == app.id }) {
+                    if wasInstalled, let idx = self.installed.firstIndex(where: { $0.id == app.id }) {
                         self.installed[idx].versionString = app.versionString
                         self.installed[idx].hasUpdate = false
                         self.installed[idx].expiresAt = Date().addingTimeInterval(7 * 24 * 3600)
                         self.announceInstall(self.installed[idx], isNew: false)
+                    } else if let added = self.installed.first(where: { $0.id == app.id }) {
+                        // the host already listed the new app
+                        self.announceInstall(added, isNew: true)
                     } else {
                         let newItem = InstalledItem(
                             id: app.id,
