@@ -286,6 +286,12 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             }
         }
         .navigationViewStyle(StackNavigationViewStyle())
+        // this view is hidden behind the spanani store: hand errors to the visible store, which also ends its install wait
+        .onChange(of: errorShow) { show in
+            guard show else { return }
+            SpananiAlert.shared.message = errorInfo
+            errorShow = false
+        }
         .alert("lc.common.error".loc, isPresented: $errorShow){
             Button("lc.common.ok".loc, action: {
             })
@@ -669,7 +675,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 self.installOptions.append(AppReplaceOption(isReplace: true, nameOfFolderToInstall: app.appInfo.relativeBundlePath, appToReplace: app))
             }
 
-            guard let installOptionChosen = await installReplaceAlert.open() else {
+            // this view is hidden behind the spanani store, so its prompt would never be seen: replace the existing app (an update), else install next to the leftover folder
+            guard let installOptionChosen = installOptions.first(where: { $0.isReplace }) ?? installOptions.first else {
                 // user cancelled
                 self.installprogressVisible = false
                 try fm.removeItem(at: payloadPath)
