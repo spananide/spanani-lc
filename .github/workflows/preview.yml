@@ -56,6 +56,14 @@ jobs:
           shot shot-onboarding-0.png -tab 0 -onboarding 0
           shot shot-onboarding-1.png -tab 0 -onboarding 1
           shot shot-onboarding-2.png -tab 0 -onboarding 2
+          shot shot-foryou.png -tab 0 -scroll new
+          shot shot-filter-games.png -tab 0 -filter Games
+          shot shot-because.png -tab 0 -justInstalled 1 -scroll new
+          shot shot-renewal.png -tab 1 -expires 75
+          xcrun simctl ui $UDID appearance light
+          shot shot-light-discover.png -tab 0
+          shot shot-light-myapps.png -tab 1 -expires 75
+          shot shot-light-detail.png -tab 0 -detail 0
 
       - name: Upload Screenshots
         uses: actions/upload-artifact@v4

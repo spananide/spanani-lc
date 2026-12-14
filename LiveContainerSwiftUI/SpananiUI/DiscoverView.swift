@@ -13,7 +13,7 @@ struct DiscoverView: View {
     var onNavigateToTab: ((Int) -> Void)? = nil
 
     @State private var searchText: String = ""
-    @State private var scrolledHeroID: String?
+    @State private var filter: String = UserDefaults.standard.string(forKey: "filter") ?? "For you"
     @State private var activeCategory: CategoryRef?
     @State private var showChanges: Bool = false
 
@@ -38,12 +38,42 @@ struct DiscoverView: View {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private var currentHeroIndex: Int {
-        if let id = scrolledHeroID,
-           let idx = model.featured.firstIndex(where: { $0.id == id }) {
-            return idx
+    private var filterOptions: [String] {
+        var options = ["For you", "Games", "Apps"]
+        for category in model.categories where category != "Games" && !options.contains(category) {
+            if category == "Community" && !model.communityApps.isEmpty { continue }
+            options.append(category)
         }
-        return 0
+        if !model.communityApps.isEmpty {
+            options.append("Community")
+        }
+        return options
+    }
+
+    private var topPicksColumns: [[(rank: Int, app: StoreItem)]] {
+        let items = model.personalOrder(model.featured).enumerated().map { (rank: $0.offset + 1, app: $0.element) }
+        var cols: [[(rank: Int, app: StoreItem)]] = []
+        for i in stride(from: 0, to: items.count, by: 3) {
+            cols.append(Array(items[i..<min(i + 3, items.count)]))
+        }
+        return cols
+    }
+
+    private var appsForSelectedFilter: [StoreItem] {
+        let base: [StoreItem]
+        switch filter {
+        case "For you":
+            base = model.apps
+        case "Games":
+            base = model.apps(in: "Games")
+        case "Apps":
+            base = model.apps.filter { $0.category != "Games" }
+        case "Community":
+            base = model.communityApps
+        default:
+            base = model.apps(in: filter)
+        }
+        return model.personalOrder(base)
     }
 
     private var filteredApps: [StoreItem] {
@@ -57,7 +87,7 @@ struct DiscoverView: View {
     }
 
     private var newestColumns: [[StoreItem]] {
-        let items = model.newest
+        let items = model.personalOrder(model.newest)
         var cols: [[StoreItem]] = []
         for i in stride(from: 0, to: items.count, by: 3) {
             cols.append(Array(items[i..<min(i + 3, items.count)]))
@@ -79,7 +109,16 @@ struct DiscoverView: View {
                 if isSearching {
                     searchResultsSection
                 } else {
-                    exploreShelves
+                    filterChipsRow
+
+                    if filter == "For you" {
+                        if model.updateCount > 0 {
+                            updatesStrip
+                        }
+                        exploreShelves
+                    } else {
+                        filteredListSection
+                    }
                 }
             }
             .padding(.top, 16)
@@ -244,14 +283,94 @@ struct DiscoverView: View {
         .padding(.horizontal, 20)
     }
 
+    // MARK: - Filter Chips & Updates Strip
+
+    private var filterChipsRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(filterOptions, id: \.self) { option in
+                    CategoryChip(title: option, isSelected: filter == option) {
+                        guard filter != option else { return }
+                        Haptics.selection()
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                            filter = option
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 1)
+        }
+    }
+
+    private var updatesStrip: some View {
+        let count = model.updateCount
+        return SwiftUI.Button {
+            Haptics.selection()
+            onNavigateToTab?(1)
+        } label: {
+            HStack(spacing: 10) {
+                Circle()
+                    .fill(Color.accent)
+                    .frame(width: 8, height: 8)
+
+                Text(count == 1 ? "1 update available" : "\(count) updates available")
+                    .font(.brand(15, .semibold))
+                    .foregroundColor(.ink)
+
+                Spacer()
+
+                Image(systemName: "arrow.right")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(.inkSoft)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
+            .frame(maxWidth: .infinity)
+            .background(Color.paperRaised)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(Color.paperSunk, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 20)
+    }
+
+    private var filteredListSection: some View {
+        let list = appsForSelectedFilter
+        return VStack(alignment: .leading, spacing: 14) {
+            SectionHeader(title: filter, count: list.count)
+                .padding(.horizontal, 20)
+
+            if list.isEmpty {
+                Text("Nothing here yet")
+                    .font(.system(size: 14))
+                    .foregroundColor(.inkSoft)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 24)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(list) { app in
+                        CompactAppRow(app: app) {
+                            selectedApp = app
+                        }
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
+        }
+    }
+
     // MARK: - Explore Shelves
 
     @ViewBuilder
     private var exploreShelves: some View {
         VStack(alignment: .leading, spacing: 28) {
-            // 1. Featured Carousel
-            if !model.featured.isEmpty {
-                featuredSection
+            // 1. Top Picks Chart
+            if !topPicksColumns.isEmpty {
+                topPicksSection
             }
 
             // 2. Favourites Row
@@ -259,62 +378,77 @@ struct DiscoverView: View {
                 favoritesSection
             }
 
-            // 3. New & Updated Shelf
+            // 3. Because You Got Shelf
+            if let because = model.becauseYouGot {
+                becauseYouGotSection(source: because.source, apps: because.apps)
+            }
+
+            // 4. New & Updated Shelf
             if !model.newest.isEmpty {
                 newAndUpdatedShelf.id("new")
             }
 
-            // 4. Category Shelves
+            // 5. Category Shelves
             categoryShelves
 
-            // 5. From the Community Shelf + Suggest Card
+            // 6. From the Community Shelf + Suggest Card
             communityShelf
 
-            // 6. Browse Categories Grid
+            // 7. Browse Categories Grid
             browseCategoriesSection.id("browse")
 
-            // 7. Latest Changes Section
+            // 8. Latest Changes Section
             if !model.changes.isEmpty {
                 latestChangesSection
             }
         }
     }
 
-    // MARK: - 1. Featured Carousel
+    // MARK: - 1. Top Picks Chart
 
-    private var featuredSection: some View {
-        VStack(spacing: 12) {
+    private var topPicksSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ShelfHeader(title: "Top picks")
+                .padding(.horizontal, 20)
+
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 16) {
-                    ForEach(model.featured) { app in
-                        FeaturedCard(app: app) {
-                            selectedApp = app
+                HStack(alignment: .top, spacing: 16) {
+                    ForEach(0..<topPicksColumns.count, id: \.self) { colIndex in
+                        VStack(spacing: 0) {
+                            ForEach(topPicksColumns[colIndex], id: \.app.id) { entry in
+                                CompactAppRow(app: entry.app, rank: entry.rank) {
+                                    selectedApp = entry.app
+                                }
+                            }
                         }
-                        .id(app.id)
+                        .frame(width: max(UIScreen.main.bounds.width - 56, 260))
                     }
                 }
                 .padding(.horizontal, 20)
                 .scrollTargetLayout()
             }
             .scrollTargetBehavior(.viewAligned)
-            .scrollPosition(id: $scrolledHeroID)
-
-            if model.featured.count > 1 {
-                heroIndicatorDots
-            }
         }
     }
 
-    private var heroIndicatorDots: some View {
-        HStack(spacing: 6) {
-            ForEach(0..<model.featured.count, id: \.self) { index in
-                Capsule()
-                    .fill(index == currentHeroIndex ? Color.brand : Color.paperSunk)
-                    .frame(width: index == currentHeroIndex ? 20 : 6, height: 6)
-                    .animation(.spring(response: 0.3), value: currentHeroIndex)
+    // MARK: - 3. Because You Got Shelf
+
+    private func becauseYouGotSection(source: InstalledItem, apps: [StoreItem]) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ShelfHeader(title: "Because you got \(source.name)")
+                .padding(.horizontal, 20)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 14) {
+                    ForEach(apps) { app in
+                        ShelfCard(app: app) {
+                            selectedApp = app
+                        }
+                    }
+                }
+                .padding(.horizontal, 20)
             }
         }
-        .padding(.top, 4)
     }
 
     // MARK: - 2. Favorites Section
@@ -391,8 +525,8 @@ struct DiscoverView: View {
 
     @ViewBuilder
     private var categoryShelves: some View {
-        ForEach(model.categories, id: \.self) { category in
-            let categoryApps = model.apps(in: category)
+        ForEach(model.categoriesByAffinity, id: \.self) { category in
+            let categoryApps = model.personalOrder(model.apps(in: category))
             if !categoryApps.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
                     ShelfHeader(title: category) {
@@ -618,131 +752,25 @@ struct DiscoverView: View {
     }
 }
 
-// MARK: - Featured Card
-
-private struct FeaturedCard: View {
-    @EnvironmentObject private var model: StoreModel
-    let app: StoreItem
-    var onSelect: () -> Void
-
-    private var cardWidth: CGFloat {
-        min(max(UIScreen.main.bounds.width * 0.86, 300.0), 360.0)
-    }
-
-    var body: some View {
-        Button(action: onSelect) {
-            ZStack(alignment: .topLeading) {
-                LinearGradient(
-                    colors: [app.tint, app.tint.opacity(0.75)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-
-                LinearGradient(
-                    colors: [Color.clear, Color.black.opacity(0.45)],
-                    startPoint: .center,
-                    endPoint: .bottom
-                )
-
-                VStack {
-                    Spacer()
-                        .frame(height: 52)
-                    HStack {
-                        Spacer()
-                        SpAppIconView(
-                            tint: app.tint,
-                            symbol: app.symbol,
-                            iconURL: app.iconURL,
-                            size: 108
-                        )
-                        Spacer()
-                    }
-                    Spacer()
-                }
-
-                HStack(spacing: 6) {
-                    if !app.heroTagline.isEmpty {
-                        Text(app.heroTagline.uppercased())
-                            .font(.brand(11, .semibold))
-                            .foregroundColor(.ink)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(Color.paperSunk)
-                            .clipShape(Capsule())
-                    }
-
-                    if app.isCommunity {
-                        CommunityBadge()
-                    }
-                }
-                .padding(16)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Spacer()
-
-                    Text(app.name)
-                        .font(.brand(28, .extrabold))
-                        .foregroundColor(.white)
-                        .lineLimit(1)
-
-                    Text(app.subtitle)
-                        .font(.system(size: 14))
-                        .foregroundColor(Color.white.opacity(0.85))
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-
-                    HStack(alignment: .center, spacing: 12) {
-                        InstallButton(
-                            state: model.state(for: app),
-                            minHeight: 34,
-                            fontSize: 15
-                        ) {
-                            model.install(app)
-                        }
-
-                        Text(Formatters.fileSize(app.sizeBytes))
-                            .font(.brand(12, .semibold))
-                            .foregroundColor(Color.white.opacity(0.85))
-
-                        Spacer()
-                    }
-                    .padding(.top, 4)
-                }
-                .padding(18)
-            }
-            .frame(width: cardWidth, height: 340)
-            .clipShape(RoundedRectangle(cornerRadius: SpananiRadius.card, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: SpananiRadius.card, style: .continuous)
-                    .stroke(Color.paperSunk, lineWidth: 1)
-            )
-        }
-        .buttonStyle(.plain)
-        .contextMenu {
-            Button {
-                model.toggleFavorite(app.id)
-            } label: {
-                if model.isFavorite(app.id) {
-                    Label("Remove from Favourites", systemImage: "star.slash")
-                } else {
-                    Label("Add to Favourites", systemImage: "star")
-                }
-            }
-        }
-    }
-}
-
 // MARK: - Compact App Row
 
 private struct CompactAppRow: View {
     @EnvironmentObject private var model: StoreModel
     let app: StoreItem
+    var rank: Int? = nil
     var onSelect: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
             Button(action: onSelect) {
                 HStack(spacing: 12) {
+                    if let rank = rank {
+                        Text("\(rank)")
+                            .font(.brand(17, .semibold))
+                            .foregroundColor(.inkSoft)
+                            .frame(width: 26, alignment: .leading)
+                    }
+
                     SpAppIconView(
                         tint: app.tint,
                         symbol: app.symbol,
@@ -769,7 +797,12 @@ private struct CompactAppRow: View {
                         minHeight: 30,
                         fontSize: 13
                     ) {
-                        model.install(app)
+                        if case .installed = model.state(for: app),
+                           let installed = model.installed.first(where: { $0.id == app.id }) {
+                            model.open(installed)
+                        } else {
+                            model.install(app)
+                        }
                     }
                 }
                 .padding(.vertical, 10)
@@ -790,7 +823,7 @@ private struct CompactAppRow: View {
             Rectangle()
                 .fill(Color.paperSunk)
                 .frame(height: 1)
-                .padding(.leading, 68)
+                .padding(.leading, rank == nil ? 68 : 106)
         }
     }
 }
@@ -835,7 +868,12 @@ private struct ShelfCard: View {
                     minHeight: 28,
                     fontSize: 13
                 ) {
-                    model.install(app)
+                    if case .installed = model.state(for: app),
+                       let installed = model.installed.first(where: { $0.id == app.id }) {
+                        model.open(installed)
+                    } else {
+                        model.install(app)
+                    }
                 }
             }
             .padding(12)

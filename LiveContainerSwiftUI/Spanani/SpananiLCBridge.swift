@@ -27,6 +27,7 @@ final class SpananiLCBridge: StoreActions {
         self.model = storeModel
         storeModel.actions = self
         model.isLiveContainer = true
+        model.storeExpiresAt = SpananiEngine.appExpiryDate
         storeModel.account = AccountInfo(appleID: nil, isPaired: false, vpnOn: false, widgetsReady: true)
 
         // Observe LiveContainer installed app changes and rebuild installed list
@@ -153,6 +154,11 @@ final class SpananiLCBridge: StoreActions {
         var newDownloadURLs: [String: URL] = [:]
 
         var isFirstAppOfFirstSource = true
+        // curated top picks (source.json "featuredApps"), in source order
+        let featuredIDs: [String] = sourceURLs.flatMap { url -> [String] in
+            if case .success(let parsed)? = fetchedSources[url] { return parsed.featuredApps }
+            return []
+        }
 
         for urlString in sourceURLs {
             guard let result = fetchedSources[urlString] else { continue }
@@ -196,7 +202,8 @@ final class SpananiLCBridge: StoreActions {
                     guard !seenAppIDs.contains(app.bundleIdentifier) else { continue }
                     seenAppIDs.insert(app.bundleIdentifier)
 
-                    let isFeatured = isFirstAppOfFirstSource
+                    let featuredRank = featuredIDs.firstIndex(of: app.bundleIdentifier)
+                    let isFeatured = featuredRank != nil || (featuredIDs.isEmpty && isFirstAppOfFirstSource)
                     let heroTagline = isFeatured ? (app.subtitle ?? "") : ""
                     if isFirstAppOfFirstSource {
                         isFirstAppOfFirstSource = false
@@ -227,7 +234,8 @@ final class SpananiLCBridge: StoreActions {
                         isFeatured: isFeatured,
                         heroTagline: heroTagline,
                         isCommunity: app.developerName.hasPrefix("Community"),
-                        date: Self.parseOptionalDate(app.versions.first?.date) ?? Self.parseOptionalDate(app.date)
+                        date: Self.parseOptionalDate(app.versions.first?.date) ?? Self.parseOptionalDate(app.date),
+                        featuredRank: featuredRank
                     )
                     finalApps.append(storeItem)
                 }
@@ -648,7 +656,7 @@ final class SpananiLCBridge: StoreActions {
         }
 
         let name = (sourceName?.isEmpty == false ? sourceName! : (identifier?.isEmpty == false ? identifier! : "Source"))
-        return ParsedSource(name: name, identifier: identifier, apps: parsedApps)
+        return ParsedSource(name: name, identifier: identifier, apps: parsedApps, featuredApps: json["featuredApps"] as? [String] ?? [])
     }
 
     private nonisolated static func parseSize(_ raw: Any?) -> Int64? {
@@ -686,6 +694,7 @@ private struct ParsedSource: Sendable {
     let name: String
     let identifier: String?
     let apps: [ParsedApp]
+    let featuredApps: [String]
 }
 
 private struct ParsedApp: Sendable {

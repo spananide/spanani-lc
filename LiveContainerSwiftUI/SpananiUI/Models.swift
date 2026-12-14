@@ -22,6 +22,7 @@ public struct StoreItem: Identifiable, Hashable {
     public var heroTagline: String
     public var isCommunity: Bool
     public var date: Date?
+    public var featuredRank: Int?
 
     public init(
         id: String,
@@ -42,7 +43,8 @@ public struct StoreItem: Identifiable, Hashable {
         isFeatured: Bool = false,
         heroTagline: String = "",
         isCommunity: Bool = false,
-        date: Date? = nil
+        date: Date? = nil,
+        featuredRank: Int? = nil
     ) {
         self.id = id
         self.name = name
@@ -63,6 +65,7 @@ public struct StoreItem: Identifiable, Hashable {
         self.heroTagline = heroTagline
         self.isCommunity = isCommunity
         self.date = date
+        self.featuredRank = featuredRank
     }
 
     public static func == (lhs: StoreItem, rhs: StoreItem) -> Bool {

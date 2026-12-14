@@ -19,6 +19,9 @@ struct PreviewApp: App {
         let store = MainActor.assumeIsolated { () -> StoreModel in
             let model = DemoData.makeModel()
             model.isLiveContainer = true
+            if UserDefaults.standard.object(forKey: "expires") != nil {
+                model.storeExpiresAt = Date().addingTimeInterval(TimeInterval(UserDefaults.standard.integer(forKey: "expires")) * 3600)
+            }
             if UserDefaults.standard.bool(forKey: "justInstalled"), let item = model.installed.last {
                 model.newInstalls = [item.id]
                 if tab != 1 { model.toast = item }

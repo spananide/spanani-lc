@@ -22,6 +22,8 @@ struct MyAppsView: View {
                 } else {
                     if !model.isLiveContainer {
                         CountdownHeroView()
+                    } else if let expiresAt = model.storeExpiresAt {
+                        RenewalCard(expiresAt: expiresAt)
                     }
 
                     if !model.favoriteApps.isEmpty {
@@ -313,6 +315,46 @@ private struct CountdownHeroView: View {
     }
 }
 
+// MARK: - Renewal Card (LiveContainer)
+
+private struct RenewalCard: View {
+    let expiresAt: Date
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Next renewal")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(.inkSoft)
+
+                    Text(Formatters.countdownText(expiresAt: expiresAt))
+                        .font(.brand(56, .extrabold))
+                        .foregroundColor(Formatters.urgencyColor(expiresAt: expiresAt))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+
+                Spacer()
+
+                Mark3DTile(size: 56)
+            }
+
+            Text("Connect your iPhone and run spanani Installer on your PC.")
+                .font(.system(size: 14))
+                .foregroundColor(.inkSoft)
+        }
+        .padding(20)
+        .background(Color.paperRaised)
+        .clipShape(RoundedRectangle(cornerRadius: SpananiRadius.card, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: SpananiRadius.card, style: .continuous)
+                .stroke(Color.paperSunk, lineWidth: 1)
+        )
+        .padding(.horizontal, 20)
+    }
+}
+
 // MARK: - Update App Row View
 
 private struct UpdateAppRowView: View {
@@ -494,9 +536,12 @@ private struct InstalledAppRowView: View {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 16, weight: .bold))
                         .foregroundColor(.inkSoft)
-                        .frame(width: 44, height: 44)
+                        .frame(width: 36, height: 36)
                         .contentShape(Rectangle())
                 }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
                 .accessibilityLabel("Actions for \(item.name)")
             }
             .padding(.vertical, 12)

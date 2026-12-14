@@ -60,6 +60,7 @@ public final class StoreModel: ObservableObject {
     @Published public var newInstalls: Set<String> = []  // ids of freshly installed apps not yet seen in My Apps
     @Published public var openAppID: String? = nil       // set by the sidestore://app deep link
     @Published public var isLiveContainer = false
+    @Published public var storeExpiresAt: Date? = nil
     private var toastToken = UUID()
     private var ipaKnownIDs: Set<String>?                // ids present before an .ipa install started
 
@@ -142,7 +143,52 @@ public final class StoreModel: ObservableObject {
     }
 
     public var featured: [StoreItem] {
-        apps.filter { $0.isFeatured }
+        let ranked = apps.compactMap { app -> (Int, StoreItem)? in
+            guard let rank = app.featuredRank else { return nil }
+            return (rank, app)
+        }
+        if !ranked.isEmpty {
+            return ranked.sorted { $0.0 < $1.0 }.map(\.1)
+        }
+        return apps.filter { $0.isFeatured }
+    }
+
+    public func isOwned(_ app: StoreItem) -> Bool {
+        installed.contains { $0.id == app.id }
+    }
+
+    public func personalOrder(_ list: [StoreItem]) -> [StoreItem] {
+        list.filter { !isOwned($0) } + list.filter { isOwned($0) }
+    }
+
+    public var updateCount: Int {
+        installed.filter { $0.hasUpdate }.count
+    }
+
+    public var becauseYouGot: (source: InstalledItem, apps: [StoreItem])? {
+        let catalogByID = Dictionary(apps.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let candidates = installed.filter { catalogByID[$0.id] != nil }
+        guard let source = candidates.last(where: { newInstalls.contains($0.id) }) ?? candidates.last,
+              let catalogItem = catalogByID[source.id] else {
+            return nil
+        }
+        let related = apps.filter { app in
+            app.category == catalogItem.category && app.id != source.id && !isOwned(app)
+        }
+        guard related.count >= 2 else { return nil }
+        return (source, Array(related.prefix(8)))
+    }
+
+    public var categoriesByAffinity: [String] {
+        let counts = Dictionary(grouping: apps.filter { isOwned($0) }, by: \.category).mapValues(\.count)
+        return categories.enumerated()
+            .sorted { a, b in
+                let ca = counts[a.element] ?? 0
+                let cb = counts[b.element] ?? 0
+                if ca != cb { return ca > cb }
+                return a.offset < b.offset
+            }
+            .map(\.element)
     }
 
     public var newest: [StoreItem] {

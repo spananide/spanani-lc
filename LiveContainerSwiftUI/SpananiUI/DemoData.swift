@@ -25,7 +25,8 @@ public enum DemoData {
                 isFeatured: true,
                 heroTagline: "Developer Favorite",
                 isCommunity: false,
-                date: now.addingTimeInterval(-1 * 86400)
+                date: now.addingTimeInterval(-1 * 86400),
+                featuredRank: 0
             ),
             StoreItem(
                 id: "de.spanani.kippe",
@@ -46,7 +47,8 @@ public enum DemoData {
                 isFeatured: true,
                 heroTagline: "New in Store",
                 isCommunity: false,
-                date: now.addingTimeInterval(-3 * 86400)
+                date: now.addingTimeInterval(-3 * 86400),
+                featuredRank: 1
             ),
             StoreItem(
                 id: "de.spanani.pausenklau",
@@ -64,10 +66,11 @@ public enum DemoData {
                 screenshotURLs: [],
                 whatsNew: "New category for number puzzles and synchronized high scores.",
                 permissions: ["Local Storage"],
-                isFeatured: false,
+                isFeatured: true,
                 heroTagline: "",
                 isCommunity: false,
-                date: now.addingTimeInterval(-7 * 86400)
+                date: now.addingTimeInterval(-7 * 86400),
+                featuredRank: 4
             ),
             StoreItem(
                 id: "de.spanani.tagesspiele",
@@ -109,7 +112,8 @@ public enum DemoData {
                 isFeatured: true,
                 heroTagline: "Recently Updated",
                 isCommunity: false,
-                date: now.addingTimeInterval(-16 * 86400)
+                date: now.addingTimeInterval(-16 * 86400),
+                featuredRank: 2
             ),
             StoreItem(
                 id: "de.spanani.strullermod",
@@ -193,7 +197,8 @@ public enum DemoData {
                 isFeatured: true,
                 heroTagline: "Featured Here",
                 isCommunity: false,
-                date: now.addingTimeInterval(-42 * 86400)
+                date: now.addingTimeInterval(-42 * 86400),
+                featuredRank: 3
             ),
             StoreItem(
                 id: "de.spanani.notizzettel",
@@ -232,10 +237,11 @@ public enum DemoData {
                 screenshotURLs: [],
                 whatsNew: "New 'Nordic Forest' sound set and customizable break intervals.",
                 permissions: ["Notifications", "Background Audio"],
-                isFeatured: false,
+                isFeatured: true,
                 heroTagline: "",
                 isCommunity: false,
-                date: now.addingTimeInterval(-54 * 86400)
+                date: now.addingTimeInterval(-54 * 86400),
+                featuredRank: 5
             ),
             StoreItem(
                 id: "de.spanani.sternenkarte",
