@@ -13,9 +13,11 @@ public protocol StoreActions: AnyObject {
     func removeSource(_ source: SpSourceItem) async throws
     func refreshSources() async
     func signOut() async
+    func signIn() async
     func setAutoRefresh(_ enabled: Bool) async
     func setReminders(_ enabled: Bool) async -> Bool
     func installIPA(_ url: URL, progress: @escaping (Double) -> Void) async throws
+    func openAnisetteSettings()
 }
 
 public extension StoreActions {
@@ -24,9 +26,11 @@ public extension StoreActions {
     func removeSource(_ source: SpSourceItem) async throws {}
     func refreshSources() async {}
     func signOut() async {}
+    func signIn() async {}
     func setAutoRefresh(_ enabled: Bool) async {}
     func setReminders(_ enabled: Bool) async -> Bool { enabled }
     func installIPA(_ url: URL, progress: @escaping (Double) -> Void) async throws {}
+    func openAnisetteSettings() {}
 }
 
 public enum SubmitState: Equatable {
@@ -39,7 +43,7 @@ public enum SubmitState: Equatable {
 @MainActor
 public final class StoreModel: ObservableObject {
     @Published public var apps: [StoreItem]
-    @Published public var installed: [InstalledItem]
+    @Published public var installed: [InstalledItem] { didSet { catchIPAInstall() } }
     @Published public var sources: [SpSourceItem]
     @Published public var changes: [ChangeItem]
     @Published public var favorites: Set<String>
@@ -52,6 +56,27 @@ public final class StoreModel: ObservableObject {
     @Published public var ipaName: String?
     @Published public var activeLimit: Int
     @Published public var lastError: String?
+    @Published public var toast: InstalledItem?          // "<name> is ready" card
+    @Published public var newInstalls: Set<String> = []  // ids of freshly installed apps not yet seen in My Apps
+    @Published public var openAppID: String? = nil       // set by the sidestore://app deep link
+    @Published public var isLiveContainer = false
+    private var toastToken = UUID()
+    private var ipaKnownIDs: Set<String>?                // ids present before an .ipa install started
+
+    /// Shows an error alert, except for cancellations (the user stopped something on purpose).
+    public func report(_ error: Error) {
+        guard !Self.isCancellation(error) else { return }
+        lastError = error.localizedDescription
+    }
+
+    public static func isCancellation(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        let nsError = error as NSError
+        if nsError.domain == NSCocoaErrorDomain && nsError.code == NSUserCancelledError { return true }
+        if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled { return true }
+        // a CancellationError that went through NSError bridging
+        return nsError.domain == "Swift.CancellationError"
+    }
     @Published public var submitState: SubmitState = .idle
 
     private static let submitEndpoint = URL(string: "https://store-api.spanani.de/submit")!
@@ -81,6 +106,7 @@ public final class StoreModel: ObservableObject {
         self.ipaName = nil
         self.activeLimit = activeLimit
         self.lastError = nil
+        self.toast = nil
         self.submitState = .idle
         self.actions = actions
         self.autoRefreshEnabled = autoRefreshEnabled
@@ -117,6 +143,18 @@ public final class StoreModel: ObservableObject {
 
     public var featured: [StoreItem] {
         apps.filter { $0.isFeatured }
+    }
+
+    public var newest: [StoreItem] {
+        Array(apps.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }.prefix(9))
+    }
+
+    public var communityApps: [StoreItem] {
+        apps.filter { $0.isCommunity }
+    }
+
+    public func apps(in category: String) -> [StoreItem] {
+        apps.filter { $0.category == category }
     }
 
     public var recent: [StoreItem] {
@@ -168,7 +206,31 @@ public final class StoreModel: ObservableObject {
         }
     }
 
+    /// Shows the "ready" card; `isNew` also marks the app for the My Apps badge and NEW pill.
+    public func announceInstall(_ item: InstalledItem, isNew: Bool) {
+        if isNew { newInstalls.insert(item.id) }
+        let token = UUID()
+        toastToken = token
+        toast = item
+        Task {
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            if self.toastToken == token { self.toast = nil }
+        }
+    }
+
+    public func dismissToast() {
+        toast = nil
+    }
+
+    private func catchIPAInstall() {
+        guard let known = ipaKnownIDs,
+              let fresh = installed.first(where: { !known.contains($0.id) }) else { return }
+        ipaKnownIDs = nil
+        announceInstall(fresh, isNew: true)
+    }
+
     public func installIPA(_ url: URL) {
+        ipaKnownIDs = Set(installed.map(\.id))
         ipaName = url.lastPathComponent
         ipaProgress = 0
         Haptics.impact(.medium)
@@ -180,16 +242,40 @@ public final class StoreModel: ObservableObject {
                             self?.ipaProgress = progress
                         }
                     }
+                    self.catchIPAInstall()
+                    if self.ipaKnownIDs != nil {
+                        Task {
+                            try? await Task.sleep(nanoseconds: 15_000_000_000)
+                            self.ipaKnownIDs = nil
+                        }
+                    }
                 } else {
                     let steps = 10
                     for step in 1...steps {
                         try? await Task.sleep(nanoseconds: 200_000_000)
                         self.ipaProgress = Double(step) / Double(steps)
                     }
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    let name = url.deletingPathExtension().lastPathComponent
+                    let demoItem = InstalledItem(
+                        id: "ipa." + name,
+                        name: name,
+                        versionString: "1.0",
+                        tint: .brand,
+                        symbol: "shippingbox.fill",
+                        iconURL: nil,
+                        expiresAt: Date().addingTimeInterval(7 * 24 * 3600),
+                        isActive: true,
+                        hasUpdate: false,
+                        latestVersion: nil
+                    )
+                    self.installed.append(demoItem)
+                    self.ipaKnownIDs = nil
                 }
                 Haptics.notify(.success)
             } catch {
-                self.lastError = error.localizedDescription
+                self.ipaKnownIDs = nil
+                self.report(error)
                 Haptics.notify(.error)
             }
             self.ipaProgress = nil
@@ -224,6 +310,7 @@ public final class StoreModel: ObservableObject {
                         self.installed[idx].versionString = app.versionString
                         self.installed[idx].hasUpdate = false
                         self.installed[idx].expiresAt = Date().addingTimeInterval(7 * 24 * 3600)
+                        self.announceInstall(self.installed[idx], isNew: false)
                     } else {
                         let newItem = InstalledItem(
                             id: app.id,
@@ -238,11 +325,15 @@ public final class StoreModel: ObservableObject {
                             latestVersion: nil
                         )
                         self.installed.append(newItem)
+                        self.announceInstall(newItem, isNew: true)
                     }
                     Haptics.notify(.success)
+                } catch let error where Self.isCancellation(error) {
+                    // the user stopped the download: back to "Get", no alert
+                    self.installStates.removeValue(forKey: app.id)
                 } catch {
                     self.installStates[app.id] = .failed(error.localizedDescription)
-                    self.lastError = error.localizedDescription
+                    self.report(error)
                     Haptics.notify(.error)
                 }
             } else {
@@ -252,11 +343,13 @@ public final class StoreModel: ObservableObject {
                     let p = Double(step) / Double(steps)
                     self.installStates[app.id] = .installing(progress: p)
                 }
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
                 self.installStates.removeValue(forKey: app.id)
                 if let idx = self.installed.firstIndex(where: { $0.id == app.id }) {
                     self.installed[idx].versionString = app.versionString
                     self.installed[idx].hasUpdate = false
                     self.installed[idx].expiresAt = Date().addingTimeInterval(7 * 24 * 3600)
+                    self.announceInstall(self.installed[idx], isNew: false)
                 } else {
                     let newItem = InstalledItem(
                         id: app.id,
@@ -271,6 +364,7 @@ public final class StoreModel: ObservableObject {
                         latestVersion: nil
                     )
                     self.installed.append(newItem)
+                    self.announceInstall(newItem, isNew: true)
                 }
                 Haptics.notify(.success)
             }
@@ -288,7 +382,7 @@ public final class StoreModel: ObservableObject {
                     }
                     Haptics.notify(.success)
                 } catch {
-                    self.lastError = error.localizedDescription
+                    self.report(error)
                     Haptics.notify(.error)
                 }
             } else {
@@ -320,7 +414,7 @@ public final class StoreModel: ObservableObject {
                     self.refreshProgress = nil
                     Haptics.notify(.success)
                 } catch {
-                    self.lastError = error.localizedDescription
+                    self.report(error)
                     self.refreshProgress = nil
                     Haptics.notify(.error)
                 }
@@ -355,7 +449,7 @@ public final class StoreModel: ObservableObject {
                     }
                     Haptics.notify(.success)
                 } catch {
-                    self.lastError = error.localizedDescription
+                    self.report(error)
                     Haptics.notify(.error)
                 }
             } else {
@@ -376,7 +470,7 @@ public final class StoreModel: ObservableObject {
                     self.installed.removeAll { $0.id == item.id }
                     Haptics.notify(.success)
                 } catch {
-                    self.lastError = error.localizedDescription
+                    self.report(error)
                     Haptics.notify(.error)
                 }
             } else {
@@ -391,7 +485,7 @@ public final class StoreModel: ObservableObject {
             do {
                 try await addSourceAsync(urlString)
             } catch {
-                self.lastError = error.localizedDescription
+                self.report(error)
                 Haptics.notify(.error)
             }
         }
@@ -436,7 +530,7 @@ public final class StoreModel: ObservableObject {
                     self.sources.removeAll { $0.id == source.id }
                     Haptics.notify(.success)
                 } catch {
-                    self.lastError = error.localizedDescription
+                    self.report(error)
                     Haptics.notify(.error)
                 }
             } else {
@@ -477,6 +571,18 @@ public final class StoreModel: ObservableObject {
             self.account.appleID = nil
             Haptics.notify(.success)
         }
+    }
+
+    public func signIn() {
+        Haptics.impact(.medium)
+        Task {
+            await self.actions?.signIn()
+        }
+    }
+
+    public func openAnisetteSettings() {
+        Haptics.impact(.light)
+        actions?.openAnisetteSettings()
     }
 
     public func submit(fileURL: URL, appName: String, note: String) {

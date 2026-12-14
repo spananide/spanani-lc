@@ -12,6 +12,7 @@ struct MyAppsView: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 24) {
                 headerSection
@@ -19,6 +20,10 @@ struct MyAppsView: View {
                 if model.installed.isEmpty {
                     emptyStateView
                 } else {
+                    if !model.isLiveContainer {
+                        CountdownHeroView()
+                    }
+
                     if !model.favoriteApps.isEmpty {
                         favoritesSection
                     }
@@ -28,15 +33,27 @@ struct MyAppsView: View {
                     }
 
                     installedSection
+                        .id("installed")
                 }
             }
             .padding(.top, 16)
             .padding(.bottom, 140)
         }
+        .onAppear {
+            // launch argument "-scroll installed" lets CI screenshots show the list
+            guard UserDefaults.standard.string(forKey: "scroll") == "installed" else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                proxy.scrollTo("installed", anchor: .top)
+            }
+        }
+        }
         .refreshable {
             await model.reloadSources()
         }
         .background(Color.paper)
+        .onDisappear {
+            model.newInstalls.removeAll()
+        }
         .sheet(item: $internalSelectedApp) { app in
             AppDetailView(app: app)
                 .environmentObject(model)
@@ -125,12 +142,14 @@ struct MyAppsView: View {
     // MARK: - Installed Section
 
     private var installedSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let fresh = model.installed.filter { model.newInstalls.contains($0.id) }
+        let rest = model.installed.filter { !model.newInstalls.contains($0.id) }
+        return VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "Installed", count: model.installed.count)
                 .padding(.horizontal, 20)
 
             VStack(spacing: 0) {
-                ForEach(model.installed) { item in
+                ForEach(fresh + rest) { item in
                     InstalledAppRowView(item: item)
                 }
             }
@@ -151,7 +170,9 @@ struct MyAppsView: View {
                 .font(.brand(24, .extrabold))
                 .foregroundColor(.ink)
 
-            Text("Get an app from Discover and it shows up here.")
+            Text(model.isLiveContainer
+                 ? "Get an app from Discover and it shows up here."
+                 : "Get an app from Discover and it shows up here with a countdown.")
                 .font(.system(size: 14))
                 .foregroundColor(.inkSoft)
                 .multilineTextAlignment(.center)
@@ -174,6 +195,121 @@ struct MyAppsView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 40)
+    }
+}
+
+// MARK: - Countdown Hero View
+
+private struct CountdownHeroView: View {
+    @EnvironmentObject private var model: StoreModel
+
+    private var soonest: InstalledItem? {
+        model.soonestExpiringItem
+    }
+
+    private var countdownText: String {
+        if let soonest = soonest {
+            return Formatters.countdownText(expiresAt: soonest.expiresAt)
+        }
+        return "None"
+    }
+
+    private var urgencyColor: Color {
+        if let soonest = soonest {
+            return Formatters.urgencyColor(expiresAt: soonest.expiresAt)
+        }
+        return .ink
+    }
+
+    private var soonestAppName: String {
+        soonest?.name ?? "No apps installed"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Next expiry")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(.inkSoft)
+
+                    Text(countdownText)
+                        .font(.brand(56, .extrabold))
+                        .foregroundColor(urgencyColor)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+
+                    Text(soonestAppName)
+                        .font(.system(size: 14))
+                        .foregroundColor(.inkSoft)
+                        .lineLimit(1)
+                }
+
+                Spacer()
+
+                Mark3DTile(size: 56)
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    ForEach(0..<model.activeLimit, id: \.self) { index in
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .fill(index < model.activeCount ? Color.brand : Color.paperSunk)
+                            .frame(height: 8)
+                    }
+                }
+
+                Text("\(model.activeCount) of \(model.activeLimit) slots in use")
+                    .font(.brand(13, .semibold))
+                    .foregroundColor(.inkSoft)
+            }
+
+            refreshButtonArea
+
+            Text("Free Apple ID: 3 active apps, 7 days each.")
+                .font(.system(size: 12))
+                .foregroundColor(.inkFaint)
+        }
+        .padding(20)
+        .background(Color.paperRaised)
+        .clipShape(RoundedRectangle(cornerRadius: SpananiRadius.card, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: SpananiRadius.card, style: .continuous)
+                .stroke(Color.paperSunk, lineWidth: 1)
+        )
+        .padding(.horizontal, 20)
+    }
+
+    @ViewBuilder
+    private var refreshButtonArea: some View {
+        if let progress = model.refreshProgress {
+            HStack(spacing: 8) {
+                ProgressView()
+                    .progressViewStyle(CircularProgressViewStyle(tint: .brand))
+                    .scaleEffect(0.8)
+
+                Text("Refreshing … \(Int(progress * 100)) %")
+                    .font(.brand(15, .semibold))
+                    .foregroundColor(.brand)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 48)
+            .background(Color.paperSunk)
+            .clipShape(Capsule())
+        } else {
+            Button {
+                model.refreshAll()
+            } label: {
+                Text("Refresh All")
+                    .font(.brand(16, .semibold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 48)
+                    .background(Color.brand)
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+        }
     }
 }
 
@@ -256,6 +392,22 @@ private struct InstalledAppRowView: View {
     // The store cannot delete itself.
     private var canDelete: Bool { !item.id.hasPrefix("de.spanani.store") }
 
+    private var daysLeft: Double {
+        max(0, item.expiresAt.timeIntervalSinceNow / 86400.0)
+    }
+
+    private var rowExpiryLabel: String {
+        Formatters.expiryRowText(expiresAt: item.expiresAt)
+    }
+
+    private var rowUrgencyColor: Color {
+        Formatters.urgencyColor(expiresAt: item.expiresAt)
+    }
+
+    private var progressRatio: CGFloat {
+        CGFloat(min(max(daysLeft / 7.0, 0.0), 1.0))
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 14) {
@@ -268,48 +420,76 @@ private struct InstalledAppRowView: View {
                 )
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(item.name)
-                        .font(.brand(17, .semibold))
-                        .foregroundColor(.ink)
+                    HStack(spacing: 6) {
+                        Text(item.name)
+                            .font(.brand(17, .semibold))
+                            .foregroundColor(.ink)
+
+                        if !model.isLiveContainer && !item.isActive {
+                            Text("Inactive")
+                                .font(.brand(10, .semibold))
+                                .foregroundColor(.inkFaint)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.paperSunk)
+                                .clipShape(Capsule())
+                        }
+
+                        if model.newInstalls.contains(item.id) {
+                            Text("NEW")
+                                .font(.brand(10, .semibold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.brand)
+                                .clipShape(Capsule())
+                        }
+                    }
+
+                    if !model.isLiveContainer {
+                        Text(rowExpiryLabel)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundColor(rowUrgencyColor)
+
+                        ZStack(alignment: .leading) {
+                            Capsule()
+                                .fill(Color.paperSunk)
+                                .frame(width: 130, height: 4)
+
+                            Capsule()
+                                .fill(rowUrgencyColor)
+                                .frame(width: max(6, 130 * progressRatio), height: 4)
+                        }
+                    }
 
                     Text("Version \(item.versionString)")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(model.isLiveContainer ? .system(size: 13, weight: .medium) : .system(size: 12))
                         .foregroundColor(.inkFaint)
                 }
 
                 Spacer()
 
-                Button {
-                    model.open(item)
-                } label: {
-                    Text("Open")
-                        .font(.brand(14, .semibold))
-                        .foregroundColor(.brand)
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 32)
-                        .background(Color.brand.opacity(0.16))
-                        .clipShape(Capsule())
-                        .overlay(
-                            Capsule()
-                                .stroke(Color.brand.opacity(0.25), lineWidth: 1)
-                        )
-                }
-                .buttonStyle(.plain)
-
-                Menu {
-                    Button {
+                if model.isLiveContainer {
+                    SwiftUI.Button {
                         model.open(item)
                     } label: {
-                        Label("Open", systemImage: "arrow.up.forward.app")
+                        Text("Open")
+                            .font(.brand(14, .semibold))
+                            .foregroundColor(.brand)
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: 32)
+                            .background(Color.brand.opacity(0.16))
+                            .clipShape(Capsule())
+                            .overlay(
+                                Capsule()
+                                    .stroke(Color.brand.opacity(0.25), lineWidth: 1)
+                            )
                     }
+                    .buttonStyle(.plain)
+                }
 
-                    if canDelete {
-                        Button(role: .destructive) {
-                            confirmDelete = true
-                        } label: {
-                            Label("Delete", systemImage: "trash")
-                        }
-                    }
+                Menu {
+                    rowMenuItems
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 16, weight: .bold))
@@ -321,19 +501,7 @@ private struct InstalledAppRowView: View {
             }
             .padding(.vertical, 12)
             .contextMenu {
-                Button {
-                    model.open(item)
-                } label: {
-                    Label("Open", systemImage: "arrow.up.forward.app")
-                }
-
-                if canDelete {
-                    Button(role: .destructive) {
-                        confirmDelete = true
-                    } label: {
-                        Label("Delete", systemImage: "trash")
-                    }
-                }
+                rowMenuItems
             }
 
             Rectangle()
@@ -352,6 +520,42 @@ private struct InstalledAppRowView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("The app and its data are removed from this iPhone.")
+        }
+    }
+
+    @ViewBuilder
+    private var rowMenuItems: some View {
+        if !model.isLiveContainer {
+            SwiftUI.Button {
+                model.refresh(item)
+            } label: {
+                Label("Refresh", systemImage: "arrow.clockwise")
+            }
+        }
+
+        SwiftUI.Button {
+            model.open(item)
+        } label: {
+            Label("Open", systemImage: "arrow.up.forward.app")
+        }
+
+        if !model.isLiveContainer {
+            SwiftUI.Button {
+                model.deactivate(item)
+            } label: {
+                Label(
+                    item.isActive ? "Deactivate" : "Activate",
+                    systemImage: item.isActive ? "pause.circle" : "play.circle"
+                )
+            }
+        }
+
+        if canDelete {
+            SwiftUI.Button(role: .destructive) {
+                confirmDelete = true
+            } label: {
+                Label("Delete", systemImage: "trash")
+            }
         }
     }
 }
