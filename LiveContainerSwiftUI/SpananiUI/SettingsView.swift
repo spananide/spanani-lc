@@ -16,7 +16,6 @@ struct SettingsView: View {
                 signingSection
                     .id(refreshTick)
                 renewalSection
-                engineSection
                 advancedSection
                 aboutSection
             }
@@ -108,30 +107,11 @@ struct SettingsView: View {
                     .frame(height: 1)
                     .padding(.horizontal, 16)
 
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Apps run with your own signing certificate. Sign in once in the store engine, then import the certificate here.")
-                        .font(.system(size: 13))
-                        .foregroundColor(.inkSoft)
-
-                    Button {
-                        if let msg = SpananiEngine.importCertificateFromStoreEngine() {
-                            SpananiAlert.shared.message = msg
-                        }
-                        refreshTick += 1
-                    } label: {
-                        Text("Import from store engine")
-                            .font(.brand(15, .semibold))
-                            .foregroundColor(.white)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 44)
-                            .background(Color.brand)
-                            .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!SpananiEngine.storeEngineAvailable)
-                    .opacity(SpananiEngine.storeEngineAvailable ? 1.0 : 0.45)
-                }
-                .padding(16)
+                Text("Your signing certificate comes from spanani Installer. If it's missing or expired, connect your iPhone and run spanani Installer on your PC again.")
+                    .font(.system(size: 13))
+                    .foregroundColor(.inkSoft)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
 
                 if SpananiEngine.hasCertificate {
                     Rectangle()
@@ -233,46 +213,6 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Store Engine Section
-
-    private var engineSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Store engine")
-                .font(.brand(16, .semibold))
-                .foregroundColor(.inkSoft)
-                .padding(.horizontal, 20)
-
-            VStack(alignment: .leading, spacing: 12) {
-                Text("The built-in store signs you in with your Apple ID and keeps the certificate fresh. Use the back button in its top-left corner to return here.")
-                    .font(.system(size: 13))
-                    .foregroundColor(.inkSoft)
-
-                Button {
-                    SpananiEngine.openStoreEngine()
-                } label: {
-                    Text("Open store engine")
-                        .font(.brand(15, .semibold))
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 44)
-                        .background(Color.brand)
-                        .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .disabled(!SpananiEngine.storeEngineAvailable)
-                .opacity(SpananiEngine.storeEngineAvailable ? 1.0 : 0.45)
-            }
-            .padding(16)
-            .background(Color.paperRaised)
-            .clipShape(RoundedRectangle(cornerRadius: SpananiRadius.tile, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: SpananiRadius.tile, style: .continuous)
-                    .stroke(Color.paperSunk, lineWidth: 1)
-            )
-            .padding(.horizontal, 20)
-        }
-    }
-
     // MARK: - Advanced Section
 
     private var advancedSection: some View {
@@ -358,7 +298,7 @@ struct SettingsView: View {
                             .font(.brand(20, .extrabold))
                             .foregroundColor(.ink)
 
-                        let versionString = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0"
+                        let versionString = Bundle(url: Bundle.main.bundleURL.appendingPathComponent("Frameworks/SideStoreApp.framework"))?.infoDictionary?["CFBundleShortVersionString"] as? String ?? (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0"
                         Text("Version \(versionString)")
                             .font(.system(size: 14))
                             .foregroundColor(.inkSoft)

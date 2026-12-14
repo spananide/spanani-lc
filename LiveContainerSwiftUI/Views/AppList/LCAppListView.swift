@@ -593,8 +593,12 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         let installProgress = Progress.discreteProgress(totalUnitCount: 100)
         self.installProgressPercentage = 0.0
         self.installObserver = installProgress.observe(\.fractionCompleted) { p, v in
+            let fraction = p.fractionCompleted
             DispatchQueue.main.async {
-                self.installProgressPercentage = Float(p.fractionCompleted)
+                self.installProgressPercentage = Float(fraction)
+            }
+            Task { @MainActor in
+                SpananiEngine.installFraction = 0.7 + 0.3 * fraction
             }
         }
         let decompressProgress = Progress.discreteProgress(totalUnitCount: 100)
@@ -835,6 +839,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     func installFromUrl(urlStr: String) async {
         // ignore any install request if we are installing another app
         if self.installprogressVisible {
+            SpananiAlert.shared.message = "Another app is still installing. Try again when it's done."
             return
         }
         
@@ -1162,6 +1167,14 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     }
     
     func handleURL(url : URL) {
+        // spanani share links (sidestore://app?id=<bundleID>) open the app page in the main store, not the engine
+        if url.scheme == "sidestore", url.host == "app",
+           let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value,
+           !id.isEmpty {
+            Task { @MainActor in SpananiLCBridge.shared.model.openAppID = id }
+            return
+        }
+
         if url.isFileURL {
             Task { await installFromUrl(urlStr: url.absoluteString) }
             return

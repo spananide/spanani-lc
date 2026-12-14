@@ -50,6 +50,12 @@ jobs:
           shot shot-settings.png -tab 3
           shot shot-detail.png -tab 0 -detail 0
           shot shot-submit.png -tab 0 -submit 1
+          shot shot-shelf-new.png -tab 0 -scroll new
+          shot shot-installed-toast.png -tab 0 -justInstalled 1
+          shot shot-myapps-new.png -tab 1 -justInstalled 1 -scroll installed
+          shot shot-onboarding-0.png -tab 0 -onboarding 0
+          shot shot-onboarding-1.png -tab 0 -onboarding 1
+          shot shot-onboarding-2.png -tab 0 -onboarding 2
 
       - name: Upload Screenshots
         uses: actions/upload-artifact@v4

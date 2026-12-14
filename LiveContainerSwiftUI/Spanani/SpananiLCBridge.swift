@@ -26,6 +26,7 @@ final class SpananiLCBridge: StoreActions {
         )
         self.model = storeModel
         storeModel.actions = self
+        model.isLiveContainer = true
         storeModel.account = AccountInfo(appleID: nil, isPaired: false, vpnOn: false, widgetsReady: true)
 
         // Observe LiveContainer installed app changes and rebuild installed list
@@ -224,7 +225,9 @@ final class SpananiLCBridge: StoreActions {
                         whatsNew: whatsNew,
                         permissions: app.permissions,
                         isFeatured: isFeatured,
-                        heroTagline: heroTagline
+                        heroTagline: heroTagline,
+                        isCommunity: app.developerName.hasPrefix("Community"),
+                        date: Self.parseOptionalDate(app.versions.first?.date) ?? Self.parseOptionalDate(app.date)
                     )
                     finalApps.append(storeItem)
                 }
@@ -324,6 +327,7 @@ final class SpananiLCBridge: StoreActions {
         }
 
         SpananiAlert.shared.message = nil
+        SpananiEngine.installFraction = 0
         let startError = model.lastError
 
         let existingApp = SpananiEngine.app(forBundleID: app.id)
@@ -361,7 +365,8 @@ final class SpananiLCBridge: StoreActions {
                 )
             }
 
-            progress(min(0.9, elapsed / 90.0))
+            let real = SpananiEngine.installFraction
+            progress(real > 0 ? real : min(0.3, elapsed / 300.0))
 
             if existingApp == nil {
                 if SpananiEngine.app(forBundleID: app.id) != nil {
@@ -389,6 +394,7 @@ final class SpananiLCBridge: StoreActions {
 
     func installIPA(_ url: URL, progress: @escaping (Double) -> Void) async throws {
         SpananiAlert.shared.message = nil
+        SpananiEngine.installFraction = 0
         let startError = model.lastError
 
         let initialCount = DataManager.shared.model.apps.count + DataManager.shared.model.hiddenApps.count
@@ -432,7 +438,8 @@ final class SpananiLCBridge: StoreActions {
                 )
             }
 
-            progress(min(0.9, elapsed / 90.0))
+            let real = SpananiEngine.installFraction
+            progress(real > 0 ? real : min(0.3, elapsed / 300.0))
 
             let currentCount = DataManager.shared.model.apps.count + DataManager.shared.model.hiddenApps.count
             if currentCount > initialCount {
@@ -518,18 +525,19 @@ final class SpananiLCBridge: StoreActions {
         return Color.accent
     }
 
-    private nonisolated static func parseDate(_ string: String?) -> Date {
-        guard let string = string, !string.isEmpty else { return Date() }
+    private nonisolated static func parseOptionalDate(_ string: String?) -> Date? {
+        guard let string = string, !string.isEmpty else { return nil }
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]
         if let d = formatter.date(from: string) {
             return d
         }
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = formatter.date(from: string) {
-            return d
-        }
-        return Date()
+        return formatter.date(from: string)
+    }
+
+    private nonisolated static func parseDate(_ string: String?) -> Date {
+        parseOptionalDate(string) ?? Date()
     }
 
     private nonisolated static func parseSource(data: Data) throws -> ParsedSource {

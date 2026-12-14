@@ -19,6 +19,8 @@ final class SpananiAlert: ObservableObject {
 
 @MainActor
 enum SpananiEngine {
+    static var installFraction: Double = 0
+
     static var model: SharedModel {
         DataManager.shared.model
     }
@@ -136,7 +138,7 @@ enum SpananiEngine {
 
         guard status == errSecSuccess else {
             if status == errSecItemNotFound {
-                return "No certificate found. Open the store engine, sign in with your Apple ID, then try again."
+                return "No certificate found. Connect your iPhone and run spanani Installer on your PC again."
             } else {
                 return "Keychain read error: \(status)"
             }

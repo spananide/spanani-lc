@@ -16,6 +16,8 @@ final class SpananiAlert: ObservableObject {
 
 @MainActor
 enum SpananiEngine {
+    static var installFraction: Double = 0
+
     static var hasCertificate: Bool {
         true
     }

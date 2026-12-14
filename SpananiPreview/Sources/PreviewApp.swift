@@ -8,24 +8,24 @@ struct PreviewApp: App {
     private let initialSubmit: Bool
 
     init() {
-        let store = MainActor.assumeIsolated {
-            DemoData.makeModel()
+        // "-onboarding <page>" shows the onboarding; without it the screenshots skip it
+        UserDefaults.standard.set(UserDefaults.standard.object(forKey: "onboarding") == nil, forKey: "spanani.onboarded")
+
+        let tab = UserDefaults.standard.object(forKey: "tab") != nil ? UserDefaults.standard.integer(forKey: "tab") : 0
+        initialTab = tab
+        initialDetail = UserDefaults.standard.object(forKey: "detail") != nil ? UserDefaults.standard.integer(forKey: "detail") : nil
+        initialSubmit = UserDefaults.standard.bool(forKey: "submit")
+
+        let store = MainActor.assumeIsolated { () -> StoreModel in
+            let model = DemoData.makeModel()
+            model.isLiveContainer = true
+            if UserDefaults.standard.bool(forKey: "justInstalled"), let item = model.installed.last {
+                model.newInstalls = [item.id]
+                if tab != 1 { model.toast = item }
+            }
+            return model
         }
         _model = StateObject(wrappedValue: store)
-
-        if UserDefaults.standard.object(forKey: "tab") != nil {
-            initialTab = UserDefaults.standard.integer(forKey: "tab")
-        } else {
-            initialTab = 0
-        }
-
-        if UserDefaults.standard.object(forKey: "detail") != nil {
-            initialDetail = UserDefaults.standard.integer(forKey: "detail")
-        } else {
-            initialDetail = nil
-        }
-
-        initialSubmit = UserDefaults.standard.bool(forKey: "submit")
     }
 
     var body: some Scene {

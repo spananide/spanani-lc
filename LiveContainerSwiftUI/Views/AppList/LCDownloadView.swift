@@ -36,6 +36,7 @@ public final class DownloadHelper : ObservableObject {
             let session = URLSession(configuration: bgConfig, delegate: DownloadDelegate(progressCallback: { progress, downloaded, total in
                 Task{ await MainActor.run {
                     self.downloadProgress = progress
+                    SpananiEngine.installFraction = Double(progress) * 0.7
                     self.downloadedSize = downloaded
                     self.totalSize = total
                 }}
