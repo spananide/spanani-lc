@@ -61,12 +61,50 @@ public final class StoreModel: ObservableObject {
     @Published public var openAppID: String? = nil       // set by the sidestore://app deep link
     @Published public var isLiveContainer = false
     @Published public var storeExpiresAt: Date? = nil
+    @Published public var storeVersion: String = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0"
+    @Published public var latestStoreVersion: String? = nil
     private var toastToken = UUID()
     private var ipaKnownIDs: Set<String>?                // ids present before an .ipa install started
+
+    /// True when the newest GitHub release is newer than the running store.
+    public var storeUpdateAvailable: Bool {
+        guard let latest = latestStoreVersion else { return false }
+        return latest.compare(storeVersion, options: .numeric) == .orderedDescending
+    }
+
+    /// Reads the newest release tag once per launch (skipped when already known, e.g. set by a preview argument).
+    public func checkStoreUpdate() async {
+        guard latestStoreVersion == nil else { return }
+        guard let url = URL(string: "https://api.github.com/repos/spananide/spanani-store/releases/latest") else { return }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                throw URLError(.badServerResponse)
+            }
+            let decoder = JSONDecoder()
+            decoder.keyDecodingStrategy = .convertFromSnakeCase
+            let release = try decoder.decode(GitHubRelease.self, from: data)
+            let tag = release.tagName.hasPrefix("v") ? String(release.tagName.dropFirst()) : release.tagName
+            latestStoreVersion = tag
+            SpLog.add("Update check: running \(storeVersion), latest \(tag)")
+        } catch {
+            SpLog.add("Update check failed: \(error.localizedDescription)")
+        }
+    }
 
     /// Shows an error alert, except for cancellations (the user stopped something on purpose).
     public func report(_ error: Error) {
         guard !Self.isCancellation(error) else { return }
+        let ns = error as NSError
+        var line = "Error: \(error.localizedDescription) [\(ns.domain) \(ns.code)]"
+        if let u = ns.userInfo[NSUnderlyingErrorKey] as? NSError {
+            line += " underlying: \(u.domain) \(u.code) \(u.localizedDescription)"
+        }
+        SpLog.add(line)
         lastError = error.localizedDescription
     }
 
@@ -247,7 +285,9 @@ public final class StoreModel: ObservableObject {
             remindersEnabled = result
             UserDefaults.standard.set(result, forKey: "spanani.reminders")
             if result != on {
-                lastError = "Notifications are turned off for this app. Enable them in iOS Settings."
+                let message = "Notifications are turned off for this app. Enable them in iOS Settings."
+                SpLog.add("Notice: \(message)")
+                lastError = message
             }
         }
     }
@@ -279,6 +319,7 @@ public final class StoreModel: ObservableObject {
         ipaKnownIDs = Set(installed.map(\.id))
         ipaName = url.lastPathComponent
         ipaProgress = 0
+        SpLog.add("IPA install start: \(url.lastPathComponent)")
         Haptics.impact(.medium)
         Task {
             do {
@@ -319,6 +360,7 @@ public final class StoreModel: ObservableObject {
                     self.installed.append(demoItem)
                     self.ipaKnownIDs = nil
                 }
+                SpLog.add("IPA install done")
                 Haptics.notify(.success)
             } catch {
                 self.ipaKnownIDs = nil
@@ -342,6 +384,7 @@ public final class StoreModel: ObservableObject {
 
     public func install(_ app: StoreItem) {
         installStates[app.id] = .installing(progress: 0.0)
+        SpLog.add("Install start: \(app.name) \(app.versionString)")
         Haptics.impact(.medium)
         // the host may add the app to `installed` before install() returns, so decide "new" up front
         let wasInstalled = installed.contains { $0.id == app.id }
@@ -381,10 +424,12 @@ public final class StoreModel: ObservableObject {
                         self.installed.append(newItem)
                         self.announceInstall(newItem, isNew: true)
                     }
+                    SpLog.add("Install done: \(app.name)")
                     Haptics.notify(.success)
                 } catch let error where Self.isCancellation(error) {
                     // the user stopped the download: back to "Get", no alert
                     self.installStates.removeValue(forKey: app.id)
+                    SpLog.add("Install cancelled: \(app.name)")
                 } catch {
                     self.installStates[app.id] = .failed(error.localizedDescription)
                     self.report(error)
@@ -420,12 +465,14 @@ public final class StoreModel: ObservableObject {
                     self.installed.append(newItem)
                     self.announceInstall(newItem, isNew: true)
                 }
+                SpLog.add("Install done: \(app.name)")
                 Haptics.notify(.success)
             }
         }
     }
 
     public func refresh(_ item: InstalledItem) {
+        SpLog.add("Refresh start: \(item.name)")
         Haptics.impact(.medium)
         Task {
             if let actions = self.actions {
@@ -434,6 +481,7 @@ public final class StoreModel: ObservableObject {
                     if let idx = self.installed.firstIndex(where: { $0.id == item.id }) {
                         self.installed[idx].expiresAt = Date().addingTimeInterval(7 * 24 * 3600)
                     }
+                    SpLog.add("Refresh done: \(item.name)")
                     Haptics.notify(.success)
                 } catch {
                     self.report(error)
@@ -444,6 +492,7 @@ public final class StoreModel: ObservableObject {
                 if let idx = self.installed.firstIndex(where: { $0.id == item.id }) {
                     self.installed[idx].expiresAt = Date().addingTimeInterval(7 * 24 * 3600)
                 }
+                SpLog.add("Refresh done: \(item.name)")
                 Haptics.notify(.success)
             }
         }
@@ -452,6 +501,7 @@ public final class StoreModel: ObservableObject {
     public func refreshAll() {
         guard refreshProgress == nil else { return }
         refreshProgress = 0.0
+        SpLog.add("Refresh all start")
         Haptics.impact(.medium)
 
         Task {
@@ -466,6 +516,7 @@ public final class StoreModel: ObservableObject {
                         self.installed[i].expiresAt = Date().addingTimeInterval(7 * 24 * 3600)
                     }
                     self.refreshProgress = nil
+                    SpLog.add("Refresh all done")
                     Haptics.notify(.success)
                 } catch {
                     self.report(error)
@@ -482,6 +533,7 @@ public final class StoreModel: ObservableObject {
                     self.installed[i].expiresAt = Date().addingTimeInterval(7 * 24 * 3600)
                 }
                 self.refreshProgress = nil
+                SpLog.add("Refresh all done")
                 Haptics.notify(.success)
             }
         }
@@ -493,6 +545,7 @@ public final class StoreModel: ObservableObject {
     }
 
     public func deactivate(_ item: InstalledItem) {
+        SpLog.add("Deactivate start: \(item.name)")
         Haptics.impact(.medium)
         Task {
             if let actions = self.actions {
@@ -501,6 +554,7 @@ public final class StoreModel: ObservableObject {
                     if let idx = self.installed.firstIndex(where: { $0.id == item.id }) {
                         self.installed[idx].isActive.toggle()
                     }
+                    SpLog.add("Deactivate done: \(item.name)")
                     Haptics.notify(.success)
                 } catch {
                     self.report(error)
@@ -510,18 +564,21 @@ public final class StoreModel: ObservableObject {
                 if let idx = self.installed.firstIndex(where: { $0.id == item.id }) {
                     self.installed[idx].isActive.toggle()
                 }
+                SpLog.add("Deactivate done: \(item.name)")
                 Haptics.notify(.success)
             }
         }
     }
 
     public func delete(_ item: InstalledItem) {
+        SpLog.add("Delete start: \(item.name)")
         Haptics.impact(.medium)
         Task {
             if let actions = self.actions {
                 do {
                     try await actions.deleteApp(item)
                     self.installed.removeAll { $0.id == item.id }
+                    SpLog.add("Delete done: \(item.name)")
                     Haptics.notify(.success)
                 } catch {
                     self.report(error)
@@ -529,15 +586,18 @@ public final class StoreModel: ObservableObject {
                 }
             } else {
                 self.installed.removeAll { $0.id == item.id }
+                SpLog.add("Delete done: \(item.name)")
                 Haptics.notify(.success)
             }
         }
     }
 
     public func addSource(_ urlString: String) {
+        SpLog.add("Add source: \(urlString)")
         Task {
             do {
                 try await addSourceAsync(urlString)
+                SpLog.add("Add source done: \(urlString)")
             } catch {
                 self.report(error)
                 Haptics.notify(.error)
@@ -576,12 +636,14 @@ public final class StoreModel: ObservableObject {
     }
 
     public func removeSource(_ source: SpSourceItem) {
+        SpLog.add("Remove source: \(source.name)")
         Haptics.impact(.medium)
         Task {
             if let actions = self.actions {
                 do {
                     try await actions.removeSource(source)
                     self.sources.removeAll { $0.id == source.id }
+                    SpLog.add("Remove source done: \(source.name)")
                     Haptics.notify(.success)
                 } catch {
                     self.report(error)
@@ -590,6 +652,7 @@ public final class StoreModel: ObservableObject {
             } else {
                 try? await Task.sleep(nanoseconds: 200_000_000)
                 self.sources.removeAll { $0.id == source.id }
+                SpLog.add("Remove source done: \(source.name)")
                 Haptics.notify(.success)
             }
         }
@@ -779,4 +842,8 @@ private final class SubmitProgressDelegate: NSObject, URLSessionTaskDelegate, Se
         let fraction = Double(totalBytesSent) / Double(totalBytesExpectedToSend)
         onProgress(fraction)
     }
+}
+
+private struct GitHubRelease: Decodable {
+    let tagName: String
 }

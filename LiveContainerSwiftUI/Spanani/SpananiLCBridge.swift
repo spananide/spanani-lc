@@ -28,6 +28,10 @@ final class SpananiLCBridge: StoreActions {
         storeModel.actions = self
         model.isLiveContainer = true
         model.storeExpiresAt = SpananiEngine.appExpiryDate
+        // the store build bundled into this app, not LiveContainer's own version
+        if let v = Bundle(url: Bundle.main.bundleURL.appendingPathComponent("Frameworks/SideStoreApp.framework"))?.infoDictionary?["CFBundleShortVersionString"] as? String {
+            model.storeVersion = v
+        }
         storeModel.account = AccountInfo(appleID: nil, isPaired: false, vpnOn: false, widgetsReady: true)
 
         // Observe LiveContainer installed app changes and rebuild installed list

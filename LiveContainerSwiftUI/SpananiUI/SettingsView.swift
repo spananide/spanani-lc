@@ -7,6 +7,7 @@ struct SettingsView: View {
     @State private var isConfirmRemoveCertPresented = false
     @State private var isLCSettingsPresented = false
     @State private var isTweaksPresented = false
+    @State private var isLogsPresented = false
 
     var body: some View {
         let _ = refreshTick
@@ -41,6 +42,9 @@ struct SettingsView: View {
             LCSettingsView()
                 .environmentObject(DataManager.shared.model)
                 .environmentObject(LCAppSortManager.shared)
+        }
+        .sheet(isPresented: $isLogsPresented) {
+            LogsView()
         }
         .sheet(isPresented: $isTweaksPresented) {
             LCTweaksView()
@@ -325,6 +329,26 @@ struct SettingsView: View {
                         .foregroundColor(.inkSoft)
                 }
                 .padding(16)
+
+                Rectangle()
+                    .fill(Color.paperSunk)
+                    .frame(height: 1)
+                    .padding(.horizontal, 16)
+
+                Button { isLogsPresented = true } label: {
+                    HStack {
+                        Text("Logs")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundColor(.ink)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(.inkFaint)
+                    }
+                    .padding(16)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
             .background(Color.paperRaised)
             .clipShape(RoundedRectangle(cornerRadius: SpananiRadius.tile, style: .continuous))

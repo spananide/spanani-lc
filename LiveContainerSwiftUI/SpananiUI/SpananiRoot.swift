@@ -74,6 +74,9 @@ public struct SpananiRoot: View {
             }
             openPendingApp()
         }
+        .task {
+            await model.checkStoreUpdate()
+        }
         .onChange(of: model.openAppID) { openPendingApp() }
         .onChange(of: model.apps.count) { openPendingApp() }
         .onChange(of: onboarded) { openPendingApp() }

@@ -17,6 +17,10 @@ struct MyAppsView: View {
             VStack(alignment: .leading, spacing: 24) {
                 headerSection
 
+                if model.storeUpdateAvailable, let latest = model.latestStoreVersion {
+                    StoreUpdateBanner(version: latest)
+                }
+
                 if model.installed.isEmpty {
                     emptyStateView
                 } else {
@@ -602,5 +606,38 @@ private struct InstalledAppRowView: View {
                 Label("Delete", systemImage: "trash")
             }
         }
+    }
+}
+
+// MARK: - Store Update Banner
+
+private struct StoreUpdateBanner: View {
+    let version: String
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Mark3DTile(size: 44)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("spanani Store \(version) is out")
+                    .font(.brand(18, .extrabold))
+                    .foregroundColor(.ink)
+
+                Text("Connect your iPhone and run spanani Installer on your PC to update. Your apps stay.")
+                    .font(.system(size: 14))
+                    .foregroundColor(.inkSoft)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(20)
+        .background(Color.paperRaised)
+        .clipShape(RoundedRectangle(cornerRadius: SpananiRadius.card, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: SpananiRadius.card, style: .continuous)
+                .stroke(Color.accent, lineWidth: 2)
+        )
+        .padding(.horizontal, 20)
     }
 }

@@ -60,6 +60,7 @@ jobs:
           shot shot-filter-games.png -tab 0 -filter Games
           shot shot-because.png -tab 0 -justInstalled 1 -scroll new
           shot shot-renewal.png -tab 1 -expires 75
+          shot shot-update.png -tab 1 -expires 75 -storeUpdate 0.14.0
           xcrun simctl ui $UDID appearance light
           shot shot-light-discover.png -tab 0
           shot shot-light-myapps.png -tab 1 -expires 75

@@ -26,6 +26,10 @@ struct PreviewApp: App {
                 model.newInstalls = [item.id]
                 if tab != 1 { model.toast = item }
             }
+            if let latest = UserDefaults.standard.string(forKey: "storeUpdate") {
+                model.storeVersion = "0.13.0"
+                model.latestStoreVersion = latest
+            }
             return model
         }
         _model = StateObject(wrappedValue: store)
