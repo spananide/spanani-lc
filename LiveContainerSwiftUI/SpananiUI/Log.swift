@@ -65,6 +65,7 @@ public struct LogsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(16)
             }
+            .defaultScrollAnchor(.bottom)
             .background(Color.paper)
             .navigationTitle("Logs")
             .navigationBarTitleDisplayMode(.inline)

@@ -75,20 +75,19 @@ public final class StoreModel: ObservableObject {
     /// Reads the newest release tag once per launch (skipped when already known, e.g. set by a preview argument).
     public func checkStoreUpdate() async {
         guard latestStoreVersion == nil else { return }
-        guard let url = URL(string: "https://api.github.com/repos/spananide/spanani-store/releases/latest") else { return }
+        // the web page redirects to .../releases/tag/v1.2.3; unlike api.github.com it has no 60/h limit per IP
+        guard let url = URL(string: "https://github.com/spananide/spanani-store/releases/latest") else { return }
         var request = URLRequest(url: url)
         request.timeoutInterval = 15
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.httpMethod = "HEAD"
 
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            guard let final = response.url, final.pathComponents.dropLast().last == "tag" else {
                 throw URLError(.badServerResponse)
             }
-            let decoder = JSONDecoder()
-            decoder.keyDecodingStrategy = .convertFromSnakeCase
-            let release = try decoder.decode(GitHubRelease.self, from: data)
-            let tag = release.tagName.hasPrefix("v") ? String(release.tagName.dropFirst()) : release.tagName
+            let raw = final.lastPathComponent
+            let tag = raw.hasPrefix("v") ? String(raw.dropFirst()) : raw
             latestStoreVersion = tag
             SpLog.add("Update check: running \(storeVersion), latest \(tag)")
         } catch {
@@ -842,8 +841,4 @@ private final class SubmitProgressDelegate: NSObject, URLSessionTaskDelegate, Se
         let fraction = Double(totalBytesSent) / Double(totalBytesExpectedToSend)
         onProgress(fraction)
     }
-}
-
-private struct GitHubRelease: Decodable {
-    let tagName: String
 }
